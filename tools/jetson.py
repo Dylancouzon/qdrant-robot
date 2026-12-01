@@ -5,14 +5,17 @@
     tools/jetson.py run NAME [--wait] -- ARGS  run python ARGS as unit qr-NAME in the release
     tools/jetson.py collect                    copy shared/results/ into bench/results/
     tools/jetson.py rollback                   point `current` back at `previous`
+    tools/jetson.py mic [DEVICE]               stream a Mac microphone to the robot
 """
 import argparse
+import contextlib
 import hashlib
 import os
 import re
 import shlex
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -132,6 +135,22 @@ def rollback() -> None:
            f"cd {BASE} && ln -sfn \"$(readlink previous)\" current && readlink current")
 
 
+def mic(device: str) -> None:
+    """Stream a Mac microphone to the robot's network microphone (robot/audio.py NET_MIC)
+    through SSH until Ctrl-C. Reconnects when the robot restarts or the link drops."""
+    capture = ["ffmpeg", "-loglevel", "error", "-f", "avfoundation", "-i", f":{device}",
+               "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]
+    forward = ["ssh", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", HOST,
+               "exec bash -c 'exec 3<>/dev/tcp/127.0.0.1/8766 && exec cat >&3'"]
+    while True:
+        with subprocess.Popen(capture, stdout=subprocess.PIPE) as ff:
+            print(f"streaming {device!r} to the robot", flush=True)
+            subprocess.run(forward, stdin=ff.stdout)
+            ff.kill()
+        print("robot microphone not reachable (robot stopped?); retrying in 3 s", flush=True)
+        time.sleep(3)
+
+
 def selftest(tmp: Path) -> None:
     (tmp / "a").write_text("1")
     first = digest(["a"], tmp)
@@ -153,9 +172,16 @@ if __name__ == "__main__":
     r.add_argument("name")
     r.add_argument("--wait", action="store_true", help="stream output and wait for the exit code")
     r.add_argument("job", nargs="+", help="after --: script.py args")
+    m = sub.add_parser("mic")
+    m.add_argument("device", nargs="?", default="Wireless Microphone",
+                   help="macOS input name, as `ffmpeg -f avfoundation -list_devices true -i ''`")
     a = p.parse_args()
     if a.cmd == "run":
         sys.exit(run(a.name, a.job, a.wait))
+    if a.cmd == "mic":
+        with contextlib.suppress(KeyboardInterrupt):
+            mic(a.device)
+        sys.exit(0)
     if a.cmd == "selftest":
         import tempfile
         with tempfile.TemporaryDirectory() as d:

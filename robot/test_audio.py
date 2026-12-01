@@ -1,5 +1,6 @@
 """The self-voice and mute gate on Robot.hear, and the speaker volume control."""
 import queue
+import socket
 import subprocess
 import threading
 import time
@@ -148,3 +149,31 @@ def test_push_to_talk_lines_need_no_wake_phrase() -> None:
     r.push_to_talk, turn.motion = True, 0
     r._motion_request(turn)
     assert turn.motion == 0
+
+
+def test_network_microphone_replaces_the_usb_microphone_while_connected(monkeypatch) -> None:
+    step = int(audio.RATE_IN * audio.CHUNK_S) * 2
+
+    class Usb:  # endless quiet USB chunks at real-time pace, like arecord
+        stdout = Stub(read=lambda n: time.sleep(audio.CHUNK_S) or bytes(n))
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    monkeypatch.setattr(audio, "NET_MIC", ("127.0.0.1", port))
+    monkeypatch.setattr(audio.subprocess, "Popen", lambda *a, **k: Usb())
+    chunks = audio.mic()
+    assert not next(chunks).any(), "the USB microphone plays while no stream is connected"
+    loud = np.full(step // 2, 16384, np.int16).tobytes()
+    with socket.create_connection(("127.0.0.1", port), timeout=2) as remote:
+        remote.sendall(loud * 3)
+        heard = [next(chunks) for _ in range(3)]
+    assert all(c.any() for c in heard), "while connected, only network chunks arrive"
+    time.sleep(0.2)
+    assert not next(chunks).any(), "the USB microphone resumes after the stream ends"
+    chunks.close()

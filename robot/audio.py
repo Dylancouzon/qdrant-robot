@@ -3,7 +3,9 @@ pace for scripted sessions. Out: phrases played in order on the USB speaker; eve
 also saved as a WAV for scoring. The speaker volume is the USB `Speaker` mixer, saved in
 `shared/`.
 """
+import contextlib
 import queue
+import socket
 import subprocess
 import threading
 import time
@@ -26,12 +28,50 @@ VOLUME_FILE = SHARED / "speaker-volume"
 DEFAULT_VOLUME = 62  # percent of the `Speaker` mixer
 
 
-def mic() -> Iterator[np.ndarray]:
+# A remote microphone (`tools/jetson.py mic`): 16 kHz mono S16_LE through SSH to this
+# localhost port. While a stream is connected it replaces the USB microphone, for loud rooms.
+NET_MIC = ("127.0.0.1", 8766)
+NET_MIC_QUEUE = 25  # chunks, 2 s: a stalled reader drops new audio instead of growing
+
+
+def serve_net_mic(chunks: queue.Queue, live: threading.Event) -> None:
+    """Accept one remote stream at a time and queue its chunks while `live` is set."""
     step = int(RATE_IN * CHUNK_S) * 2
+    try:
+        server = socket.create_server(NET_MIC)
+    except OSError as exc:
+        print(f"Network microphone unavailable: {exc}", flush=True)
+        return
+    while True:
+        conn, _ = server.accept()
+        with conn, conn.makefile("rb") as stream:
+            while not chunks.empty():  # never replay a previous stream's tail
+                chunks.get_nowait()
+            live.set()
+            print("Network microphone connected", flush=True)
+            try:
+                while len(chunk := stream.read(step)) == step:
+                    with contextlib.suppress(queue.Full):
+                        chunks.put_nowait(chunk)
+            except OSError as exc:
+                print(f"Network microphone failed: {exc}", flush=True)
+            live.clear()
+            print("Network microphone disconnected; using the USB microphone", flush=True)
+
+
+def mic() -> Iterator[np.ndarray]:
+    """The USB microphone, or the network microphone while one streams. The USB capture
+    keeps running, so it paces the loop and takes over the moment a stream ends."""
+    step = int(RATE_IN * CHUNK_S) * 2
+    remote, live = queue.Queue(NET_MIC_QUEUE), threading.Event()
+    threading.Thread(target=serve_net_mic, args=(remote, live), daemon=True).start()
     with subprocess.Popen(["arecord", "-q", "-D", MIC, "-f", "S16_LE", "-r", str(RATE_IN),
                            "-c", "1", "-t", "raw"], stdout=subprocess.PIPE) as p:
         while chunk := p.stdout.read(step):
-            yield np.frombuffer(chunk, np.int16).astype(np.float32) / 32768
+            if not live.is_set():
+                yield np.frombuffer(chunk, np.int16).astype(np.float32) / 32768
+            while not remote.empty():
+                yield np.frombuffer(remote.get_nowait(), np.int16).astype(np.float32) / 32768
 
 
 def read_wav(path: Path) -> np.ndarray:
