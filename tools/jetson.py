@@ -12,6 +12,7 @@ import contextlib
 import hashlib
 import os
 import re
+import select
 import shlex
 import subprocess
 import sys
@@ -137,18 +138,27 @@ def rollback() -> None:
 
 def mic(device: str) -> None:
     """Stream a Mac microphone to the robot's network microphone (robot/audio.py NET_MIC)
-    through SSH until Ctrl-C. Reconnects when the robot restarts or the link drops."""
+    through SSH until Ctrl-C. Restarts when the robot restarts, the link drops, or the capture
+    stalls: avfoundation once stopped delivering after two minutes while staying open."""
     capture = ["ffmpeg", "-loglevel", "error", "-f", "avfoundation", "-i", f":{device}",
                "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]
     forward = ["ssh", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", HOST,
                "exec bash -c 'exec 3<>/dev/tcp/127.0.0.1/8766 && exec cat >&3'"]
     while True:
-        with subprocess.Popen(capture, stdout=subprocess.PIPE) as ff:
-            print(f"streaming {device!r} to the robot", flush=True)
-            subprocess.run(forward, stdin=ff.stdout)
+        with (subprocess.Popen(capture, stdout=subprocess.PIPE) as ff,
+              subprocess.Popen(forward, stdin=subprocess.PIPE) as link):
+            print(f"{time.strftime('%H:%M:%S')} streaming {device!r} to the robot", flush=True)
+            with contextlib.suppress(BrokenPipeError):
+                # A live capture delivers every few milliseconds; 2 s of nothing is a stall.
+                while (select.select([ff.stdout], [], [], 2)[0] and
+                       (data := os.read(ff.stdout.fileno(), 6400))):
+                    link.stdin.write(data)
+                    link.stdin.flush()
             ff.kill()
-        print("robot microphone not reachable (robot stopped?); retrying in 3 s", flush=True)
-        time.sleep(3)
+            link.kill()
+        print(f"{time.strftime('%H:%M:%S')} capture stalled or robot unreachable; restarting",
+              flush=True)
+        time.sleep(1)
 
 
 def selftest(tmp: Path) -> None:
