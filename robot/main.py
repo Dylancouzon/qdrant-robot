@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from robot import audio, brain
-from robot.attention import Candidate, choose, handover
+from robot.attention import Candidate, choose, handover, presenter_face
 from robot.head import Head, INSPECT, Interrupted, interrupt, command as head_command
 from robot.asr import Ears, Scribe, woken
 from robot.config import SHARED
@@ -1154,6 +1154,8 @@ class Robot:
     def _select_face(self, faces, frame, text=""):
         candidates = [Candidate(vector, width, box, self.people.scores(vector)[:2])
                       for vector, width, box in located_faces(faces, frame)]
+        if settings.presenter:
+            return presenter_face(candidates, settings.presenter)
         return choose(candidates, self.face, text)
 
     @staticmethod

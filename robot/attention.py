@@ -31,6 +31,13 @@ def handover(text):
     return matched[1].title() if matched else None
 
 
+def presenter_face(candidates, presenter):
+    """A crowd demo: the presenter's recognized face, with every other face ignored, enrolled
+    or not, so bystanders never block or take a turn."""
+    return next(((c, "") for c in candidates
+                 if c.name and c.name.casefold() == presenter.casefold()), (None, ""))
+
+
 def choose(candidates, active=None, text=""):
     """Return one face and an explanation when selection must wait. Names never verify faces."""
     target = handover(text)

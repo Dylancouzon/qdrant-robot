@@ -6,7 +6,7 @@ import threading
 import numpy as np
 import pytest
 
-from robot.attention import Candidate, choose
+from robot.attention import Candidate, choose, presenter_face
 from robot.head import Head, Interrupted, SimMotor, command
 from robot.people import DIM
 
@@ -27,6 +27,13 @@ def test_known_and_unknown_introduction_and_explicit_handover():
     assert choose([known], unknown.vector, "This is my phone.")[0] is None
     assert choose([known, unknown, candidate(2)], known.vector, "I am Sam.")[0] is None
     assert choose([known, candidate(0, "Dylan")], known.vector)[0] is None
+
+
+def test_presenter_mode_ignores_every_other_face():
+    dylan, sam, stranger = candidate(0, "Dylan"), candidate(1, "Sam"), candidate(2)
+    assert presenter_face([sam, stranger, dylan], "dylan") == (dylan, "")
+    assert presenter_face([sam, stranger], "Dylan") == (None, ""), \
+        "bystanders never take the turn or ask the presenter to introduce themselves"
 
 
 @pytest.mark.parametrize("text, expected", [

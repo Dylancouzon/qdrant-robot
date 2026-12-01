@@ -11,7 +11,7 @@ from robot.config import SHARED
 # Cosine thresholds for DINOv3-small crop vectors, each at the DINOv2 operating point (D168).
 DEFAULTS = dict(match=.808, same=.857, guess_band=.036, window_s=6.0, window_gap_s=1.0,
                 window_floor=.722, duplicate=.952, views_cap=24,
-                ask_delay_s=3., ask_blank_s=4., ask_max=3)
+                ask_delay_s=3., ask_blank_s=4., ask_max=3, presenter="")
 RANGES = dict(match=(.6, .99), same=(.6, .99), guess_band=(0., .2), window_s=(0., 30.),
               window_gap_s=(.2, 5.), window_floor=(0., .99), duplicate=(.8, 1.),
               views_cap=(3, 64), ask_delay_s=(1., 20.), ask_blank_s=(1., 30.),
@@ -35,6 +35,10 @@ class Settings:
 
     @staticmethod
     def validate(name, value):
+        if name == "presenter":  # the enrolled name a crowd demo talks to; "" for everyone
+            if not isinstance(value, str) or len(value) > 40:
+                raise ValueError("presenter must be a name of at most 40 characters")
+            return
         if not isinstance(name, str) or name not in RANGES:
             raise ValueError("Unknown setting")
         low, high = RANGES[name]
@@ -82,6 +86,8 @@ settings = Settings(SHARED / "settings.json")
 def _selftest():
     for name, value in DEFAULTS.items():
         Settings.validate(name, value)
+        if name == "presenter":
+            continue
         try:
             Settings.validate(name, RANGES[name][1] + 1)
         except ValueError:
@@ -93,6 +99,8 @@ def _selftest():
         saved = Settings(path)
         saved.change({"name": "match", "value": .9})
         assert Settings(path).snapshot() == saved.snapshot()
+        saved.change({"name": "presenter", "value": "Dylan"})
+        assert Settings(path).presenter == "Dylan"
         saved.change({"reset": True})
         assert Settings(path).snapshot() == DEFAULTS
         path.write_text('{"match": 5}')

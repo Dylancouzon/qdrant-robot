@@ -10,7 +10,7 @@ Dylan's [future-version exploration list](research/edge-cases.md#future-version-
 
 ## Robot and jobs
 
-Dylan runs a session from the page; `robot-monitor` runs (D211). Deployed release 7de89791f61d (network microphone); `previous` is d9a5d7c2a6f4 (push to talk with Ctrl); 6cf081783253 (newest-frame camera relay) remains; 4e10487b84ad (open on-robot monitor and phone tabs, D211) remains; the hybrid recall release 7629fadf194a (D210) remains under `releases/`. `tools/jetson.py rollback` strips answer vectors before switching (qualified, J); the pre-session release 6e8fd759c5d2 remains under `releases/`. The speaker is at 100% (mixer and `shared/speaker-volume`); set it to 0% for tests.
+Dylan runs a session from the page; `robot-monitor` runs (D211). Deployed release 8086deb7b493 (presenter setting); `previous` is 7de89791f61d (network microphone); d9a5d7c2a6f4 (push to talk with Ctrl) remains. `shared/settings.json` has `"presenter": "Dylan"` for the 2026-12-01 conference: only Dylan's recognized face takes turns. Remove it after the demo; before a rollback, restore `settings.json.bak-20261201`, because older releases reject the whole file and fall back to default thresholds. 4e10487b84ad (open on-robot monitor and phone tabs, D211) remains; the hybrid recall release 7629fadf194a (D210) remains under `releases/`. `tools/jetson.py rollback` strips answer vectors before switching (qualified, J); the pre-session release 6e8fd759c5d2 remains under `releases/`. The speaker is at 100% (mixer and `shared/speaker-volume`); set it to 0% for tests.
 
 Use `tools/jetson.py` for remote work. Logs use `journalctl -u qr-robot`; telemetry uses `shared/results/*.tegrastats`. Preserve memories, results, backups, and previous releases.
 
