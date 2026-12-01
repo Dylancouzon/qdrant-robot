@@ -145,17 +145,20 @@ def mic(device: str) -> None:
     forward = ["ssh", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2", HOST,
                "exec bash -c 'exec 3<>/dev/tcp/127.0.0.1/8766 && exec cat >&3'"]
     while True:
-        with (subprocess.Popen(capture, stdout=subprocess.PIPE) as ff,
+        # A robot restart breaks the pipe mid-write or when Popen closes stdin on exit.
+        with (contextlib.suppress(BrokenPipeError),
+              subprocess.Popen(capture, stdout=subprocess.PIPE) as ff,
               subprocess.Popen(forward, stdin=subprocess.PIPE) as link):
             print(f"{time.strftime('%H:%M:%S')} streaming {device!r} to the robot", flush=True)
-            with contextlib.suppress(BrokenPipeError):
+            try:
                 # A live capture delivers every few milliseconds; 2 s of nothing is a stall.
                 while (select.select([ff.stdout], [], [], 2)[0] and
                        (data := os.read(ff.stdout.fileno(), 6400))):
                     link.stdin.write(data)
                     link.stdin.flush()
-            ff.kill()
-            link.kill()
+            finally:
+                ff.kill()
+                link.kill()
         print(f"{time.strftime('%H:%M:%S')} capture stalled or robot unreachable; restarting",
               flush=True)
         time.sleep(1)
